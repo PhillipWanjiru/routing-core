@@ -61,6 +61,7 @@ one can quietly agree with a wrong implementation.
 | ICE credential generation | 3 | 3 |
 | ICE driver: cancellation, observer, synchronous bind | 3 | 3 |
 | ICE agent diagnostic counters | 12 | 12 |
+| Per-call ICE session | 11 | 11 |
 
 Each count is *after* the test fixes described below; the first pass found
 weak tests in three of the four areas.
@@ -126,6 +127,14 @@ the task. A test aborts a run and checks the port really is free. A second mutan
 synchronously bound socket in blocking mode, first survived: tokio waits for readiness before
 reading, so the test I had written passed either way. It now takes the socket back from tokio
 and asks the kernel whether a read would block.
+
+Mutation-checking the per-call session found a blind spot in the test strategy itself. Swapping the
+local and remote credentials inside it passed every test, because both ends of every test ran this
+project's code, and a symmetric swap is self-consistent: each side signs with what it takes to be the
+other's password, and the receiver checks against the same swapped value. Two tests now use a raw
+socket as an independent peer and check what the session puts on the wire, and what it accepts,
+against the credentials its SDP promised. Only a real implementation can finish the job, which is
+what the browser probe is for.
 
 ## What is not verified
 

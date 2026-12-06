@@ -61,6 +61,12 @@ minor release may change interfaces.
   request, response, answered, 401, 400, 487, dropped), with exact accounting: every datagram
   lands in one bucket and every request in one outcome. A rejected datagram is dropped silently,
   which is right for security and useless for finding out why a real peer's checks never complete.
+- `voip_sip::nat::session`: one call's ICE session. `Prepared::prepare` binds a socket per address
+  and generates credentials, so there is something to put in the SDP; `start` runs the agent against
+  the peer's description as a task and keeps answering for as long as the call lasts; dropping the
+  `IceSession` stops it and closes every socket. The session publishes its status and the agent's
+  counters as they change, reports Failed rather than "checking" when it runs out of time, and
+  refuses to start without credentials or addresses.
 - `ice::run_agent_observed`: `run_agent`, calling an observer on every pass of the loop, so a
   caller can publish "checking", "completed" and "failed" while the agent goes on answering the
   peer, rather than learning the outcome only when the run ends.
