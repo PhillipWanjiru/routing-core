@@ -57,6 +57,10 @@ minor release may change interfaces.
 - `SdpSession::ice_description`: a media section's ICE attributes with RFC 8839's
   session-level inheritance, candidates checked by the strict codec.
 - `IceCredentials::generate`: a random ufrag (48 bits) and password (144 bits).
+- `IceAgent::stats` and `IceStats`: counters for what the agent did with each datagram (not STUN,
+  request, response, answered, 401, 400, 487, dropped), with exact accounting: every datagram
+  lands in one bucket and every request in one outcome. A rejected datagram is dropped silently,
+  which is right for security and useless for finding out why a real peer's checks never complete.
 - `ice::run_agent_observed`: `run_agent`, calling an observer on every pass of the loop, so a
   caller can publish "checking", "completed" and "failed" while the agent goes on answering the
   peer, rather than learning the outcome only when the run ends.

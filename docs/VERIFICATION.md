@@ -60,6 +60,7 @@ one can quietly agree with a wrong implementation.
 | SIP-side ICE: parsing, roles, default candidate, SDP writer | 32 | 32 |
 | ICE credential generation | 3 | 3 |
 | ICE driver: cancellation, observer, synchronous bind | 3 | 3 |
+| ICE agent diagnostic counters | 12 | 12 |
 
 Each count is *after* the test fixes described below; the first pass found
 weak tests in three of the four areas.

@@ -237,7 +237,40 @@ pub struct IceAgent {
     triggered: VecDeque<usize>,
     next_check_at: Instant,
     state: ChecklistState,
+    stats: IceStats,
 }
+/// What an agent has done with the datagrams it has been given: how many, and what became of each.
+///
+/// For finding out why a peer's checks never complete. A rejected datagram is dropped without
+/// a word, which is right for security and useless for diagnosis, so the stage where a peer's
+/// packets stop getting through is recorded instead. The accounting is exact:
+///
+/// * `datagrams == not_stun + requests + responses + other`
+/// * `requests == answered + unauthorized + bad_requests + role_conflicts + ignored_requests`
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IceStats {
+    /// Every datagram given to the agent.
+    pub datagrams: u64,
+    /// Could not be read as STUN at all: media, a DTLS handshake, or garbage.
+    pub not_stun: u64,
+    /// STUN Binding requests.
+    pub requests: u64,
+    /// STUN responses.
+    pub responses: u64,
+    /// STUN that is neither (indications and the like).
+    pub other: u64,
+    /// Requests answered with a success response.
+    pub answered: u64,
+    /// Requests answered 401: the integrity, username or password did not check out.
+    pub unauthorized: u64,
+    /// Requests answered 400: authenticated, but missing something a check needs.
+    pub bad_requests: u64,
+    /// Requests answered 487: both ends claimed the same role and this one held it.
+    pub role_conflicts: u64,
+    /// Requests dropped without any answer: not an ICE check at all.
+    pub ignored_requests: u64,
+}
+
 
 /// A fresh random 64-bit tie-breaker (RFC 8445 §5.2).
 pub fn random_tie_breaker() -> u64 {
@@ -279,6 +312,7 @@ impl IceAgent {
             triggered: VecDeque::new(),
             next_check_at: now,
             state,
+            stats: IceStats::default(),
         }
     }
 
@@ -378,16 +412,30 @@ impl IceAgent {
     /// Feed in a received datagram. `from` is its source; `to` is the local
     /// address it arrived at. Returns anything that must now be sent.
     pub fn handle_datagram(&mut self, from: SocketAddr, to: SocketAddr, raw: &[u8], now: Instant) -> Vec<IceAction> {
+        self.stats.datagrams += 1;
         let Ok(msg) = parse_message(raw) else {
+            self.stats.not_stun += 1;
             return Vec::new();
         };
         match msg.class {
             MessageClass::SuccessResponse | MessageClass::ErrorResponse => {
+                self.stats.responses += 1;
                 self.handle_response(from, to, raw, msg.transaction_id, now)
             }
-            MessageClass::Request => self.handle_request(from, to, raw),
-            _ => Vec::new(),
+            MessageClass::Request => {
+                self.stats.requests += 1;
+                self.handle_request(from, to, raw)
+            }
+            _ => {
+                self.stats.other += 1;
+                Vec::new()
+            }
         }
+    }
+
+    /// What this agent has done with the datagrams it has been given; see [`IceStats`].
+    pub fn stats(&self) -> IceStats {
+        self.stats
     }
 
     // ─── Scheduling ──────────────────────────────────────────────
@@ -687,14 +735,19 @@ impl IceAgent {
             // an unauthenticated request must never create a pair, a
             // candidate or a triggered check, or anyone could steer our list.
             Err(CheckRequestError::Unauthorized) => {
+                self.stats.unauthorized += 1;
                 return self.reply_error(raw, to, from, 401, "Unauthorized", false);
             }
             // Authenticated but malformed, so the sender can trust the reply.
             Err(CheckRequestError::BadRequest(_)) => {
+                self.stats.bad_requests += 1;
                 return self.reply_error(raw, to, from, 400, "Bad Request", true);
             }
             // Not STUN-for-ICE at all: not ours to answer.
-            Err(_) => return Vec::new(),
+            Err(_) => {
+                self.stats.ignored_requests += 1;
+                return Vec::new();
+            }
         };
 
         // RFC 8445 §7.3.1.1 — both sides claim the same role. The two rules
@@ -709,6 +762,7 @@ impl IceAgent {
         match (self.role, parsed.sender_role) {
             (IceRole::Controlling, IceRole::Controlling) => {
                 if self.tie_breaker >= parsed.tie_breaker {
+                    self.stats.role_conflicts += 1;
                     return self.reply_error(raw, to, from, 487, "Role Conflict", true);
                 }
                 self.switch_role();
@@ -717,6 +771,7 @@ impl IceAgent {
                 if self.tie_breaker >= parsed.tie_breaker {
                     self.switch_role();
                 } else {
+                    self.stats.role_conflicts += 1;
                     return self.reply_error(raw, to, from, 487, "Role Conflict", true);
                 }
             }
@@ -740,6 +795,7 @@ impl IceAgent {
                 }
             }
         }
+        self.stats.answered += 1;
         vec![reply]
     }
 

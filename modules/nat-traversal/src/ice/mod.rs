@@ -22,7 +22,7 @@ pub use check_msg::{
     parse_check_request, parse_check_response, CheckRequestError, CheckRequestParams,
     CheckResponse, CheckResponseError, ParsedCheckRequest,
 };
-pub use agent::{
+pub use agent::{IceStats, 
     random_tie_breaker, ChecklistState, IceAction, IceAgent, IceConfig, IceCredentials, Nomination,
     ValidPair,
 };
