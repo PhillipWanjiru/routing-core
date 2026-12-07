@@ -46,6 +46,13 @@ caller must guarantee, put a `SAFETY:` comment on every block saying why it hold
 it with inputs built by hand, since the real operating system only ever hands back
 well-formed data.
 
+## Browser fixtures
+
+Captured browser offers live in `modules/voip-sip/tests/fixtures/browser/` and are made by the ICE probe
+(see `docs/BROWSER_TESTING.md`). Commit only what the probe saved, which is sanitized, and never edit
+one by hand. This repository is public, and a test fails the build if a fixture still contains a real
+address, credential or fingerprint.
+
 ## Changelog
 
 User-visible changes go under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).

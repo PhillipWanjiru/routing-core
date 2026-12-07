@@ -10,4 +10,5 @@
 //! and are not compiled.
 
 pub mod ice;
+pub mod probe;
 pub mod session;

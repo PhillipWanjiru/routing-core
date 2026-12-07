@@ -62,6 +62,8 @@ one can quietly agree with a wrong implementation.
 | ICE driver: cancellation, observer, synchronous bind | 3 | 3 |
 | ICE agent diagnostic counters | 12 | 12 |
 | Per-call ICE session | 11 | 11 |
+| Browser probe: sanitizer, answer builder, diagnosis, local web server | 51 | 51 |
+| Fixture anonymity guard | 9 | 9 |
 
 Each count is *after* the test fixes described below; the first pass found
 weak tests in three of the four areas.
@@ -136,13 +138,21 @@ socket as an independent peer and check what the session puts on the wire, and w
 against the credentials its SDP promised. Only a real implementation can finish the job, which is
 what the browser probe is for.
 
+The first test of the probe's sanitizer found that Chrome puts a stable stream id in the session-level
+`a=msid-semantic` line, which the sanitizer had not handled; it would have put a persistent identifier
+into a public repository. Because the repository is public, a guard test now fails the build if any
+committed fixture still contains a real address, credential or fingerprint, and the guard is itself
+mutation-checked, so it cannot silently check nothing.
+
 ## What is not verified
 
 - **Interoperability.** The oracle is this project's own reading of the RFCs,
   not an independent stack. Testing against a third-party ICE/TURN/SIP
   implementation is still to do.
-- **Real offers.** The browser, Firefox and SIP-stack SDP bodies in the tests were written
-  from memory of what those send, not captured from them.
+- **A real browser.** The probe is built and tested against a stand-in browser that is this project's
+  own code, so it shows the plumbing is connected, not that a real browser agrees. No capture from a
+  real browser is committed and no live run has been recorded yet. The Chrome, Firefox and SIP-stack
+  offers in the tests are still written from memory.
 - **Real NATs.** The models are simplifications.
 - **A live IPv6 interface.** The interface parser's IPv6 branch is checked with
   hand-built address structures, because the machine it was developed on had no IPv6

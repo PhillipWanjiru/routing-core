@@ -61,6 +61,16 @@ minor release may change interfaces.
   request, response, answered, 401, 400, 487, dropped), with exact accounting: every datagram
   lands in one bucket and every request in one outcome. A rejected datagram is dropped silently,
   which is right for security and useless for finding out why a real peer's checks never complete.
+- `sip::sdp_builder::build_description`, `Description` and `Section::Rejected`: declined streams and
+  session-level attributes. An answer has as many `m=` lines as its offer, in the same order, and a
+  WebRTC answer carries the `a=group:BUNDLE` line.
+- `voip_sip::nat::probe`, the `browser_ice_probe` example and `docs/BROWSER_TESTING.md`: runs this
+  project's ICE agent against a real browser. A loopback-only web server serves a page that makes the
+  browser offer; the probe answers (ICE only, with a deliberately fake DTLS fingerprint) and ICE runs
+  over real UDP. `diagnose` names, in words, how far the browser's packets got. Each offer is
+  sanitized (`sanitize_sdp`) and saved as a test fixture.
+- `tests/fixtures/browser/` and a guard test that fails the build if any committed fixture still holds a
+  real address, credential or fingerprint.
 - `voip_sip::nat::session`: one call's ICE session. `Prepared::prepare` binds a socket per address
   and generates credentials, so there is something to put in the SDP; `start` runs the agent against
   the peer's description as a task and keeps answering for as long as the call lasts; dropping the

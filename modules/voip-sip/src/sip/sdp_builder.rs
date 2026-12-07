@@ -16,7 +16,7 @@
 //!
 //! # Not covered
 //!
-//! A rejected stream (port 0), session-level attributes, and bundling.
+//! Bundling, beyond writing the `a=group` line a caller supplies.
 
 use crate::nat::ice::default_candidate;
 use nat_traversal::ice::sdp::{format_ice_attributes, EncodeError, EncodeOptions, IceDescription};
@@ -85,6 +85,19 @@ fn word(s: &str, extra: &[u8]) -> bool {
 
 const RESERVED: [&str; 6] = ["ice-ufrag", "ice-pwd", "ice-options", "ice-lite", "end-of-candidates", "candidate"];
 
+/// A line that is safe to write as `a=<line>`: printable ASCII, not one of the ICE attributes
+/// (those belong in [`MediaSection::ice`], where they are validated as ICE).
+fn check_attribute(a: &str) -> Result<(), BuildError> {
+    if !printable(a) {
+        return invalid("attribute with a control character, or empty");
+    }
+    let name = a.split(':').next().unwrap_or("");
+    if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name)) {
+        return invalid("ICE attributes belong in `ice`");
+    }
+    Ok(())
+}
+
 fn ip_version(ip: IpAddr) -> &'static str {
     if ip.is_ipv4() { "IP4" } else { "IP6" }
 }
@@ -110,13 +123,7 @@ fn write_section(out: &mut String, s: &MediaSection, opts: EncodeOptions) -> Res
         }
     }
     for a in &s.attributes {
-        if !printable(a) {
-            return invalid("attribute with a control character, or empty");
-        }
-        let name = a.split(':').next().unwrap_or("");
-        if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name)) {
-            return invalid("ICE attributes belong in `ice`");
-        }
+        check_attribute(a)?;
     }
 
     let (ip, port) = match &s.ice {
@@ -149,13 +156,57 @@ fn write_section(out: &mut String, s: &MediaSection, opts: EncodeOptions) -> Res
     Ok(())
 }
 
-/// Write a complete SDP description: an offer, or an answer.
-pub fn build_sdp(origin: &Origin, sections: &[MediaSection], opts: EncodeOptions) -> Result<String, BuildError> {
+/// One `m=` line of a description: an active stream, or one the answerer declines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Section {
+    Active(MediaSection),
+    /// A declined stream (RFC 3264 §6): port 0, the media type and protocol of the offer it
+    /// answers, and one of its formats. An answer has exactly as many `m=` lines as the offer,
+    /// in the same order, so a stream that is declined is still written.
+    Rejected { media_type: String, protocol: String, format: u8, attributes: Vec<String> },
+}
+
+/// A whole description: the origin, session-level attributes (an `a=group:BUNDLE`, say), and the
+/// media sections in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Description {
+    pub origin: Origin,
+    pub session_attributes: Vec<String>,
+    pub sections: Vec<Section>,
+}
+
+fn write_rejected(out: &mut String, media_type: &str, protocol: &str, format: u8, attributes: &[String]) -> Result<(), BuildError> {
+    if !word(media_type, b"") {
+        return invalid("media type");
+    }
+    if !word(protocol, b"/_.-") {
+        return invalid("transport protocol");
+    }
+    if format > 127 {
+        return invalid("payload type above 127");
+    }
+    for a in attributes {
+        check_attribute(a)?;
+    }
+    out.push_str(&format!("m={media_type} 0 {protocol} {format}\r\n"));
+    out.push_str("c=IN IP4 0.0.0.0\r\n");
+    for a in attributes {
+        out.push_str(&format!("a={a}\r\n"));
+    }
+    Ok(())
+}
+
+/// Write a complete SDP description, with declined streams and session-level attributes.
+pub fn build_description(d: &Description, opts: EncodeOptions) -> Result<String, BuildError> {
+    let origin = &d.origin;
     if !word(&origin.username, b"._-") {
         return invalid("origin username");
     }
-    if sections.is_empty() {
+    if d.sections.is_empty() {
         return invalid("a description needs at least one media section");
+    }
+    for a in &d.session_attributes {
+        check_attribute(a)?;
     }
     let mut out = String::new();
     out.push_str("v=0\r\n");
@@ -165,8 +216,22 @@ pub fn build_sdp(origin: &Origin, sections: &[MediaSection], opts: EncodeOptions
     ));
     out.push_str("s=-\r\n");
     out.push_str("t=0 0\r\n");
-    for s in sections {
-        write_section(&mut out, s, opts)?;
+    for a in &d.session_attributes {
+        out.push_str(&format!("a={a}\r\n"));
+    }
+    for s in &d.sections {
+        match s {
+            Section::Active(m) => write_section(&mut out, m, opts)?,
+            Section::Rejected { media_type, protocol, format, attributes } => write_rejected(&mut out, media_type, protocol, *format, attributes)?,
+        }
     }
     Ok(out)
+}
+
+/// Write a complete SDP description of active streams: an offer, or an answer.
+pub fn build_sdp(origin: &Origin, sections: &[MediaSection], opts: EncodeOptions) -> Result<String, BuildError> {
+    build_description(
+        &Description { origin: origin.clone(), session_attributes: vec![], sections: sections.iter().cloned().map(Section::Active).collect() },
+        opts,
+    )
 }

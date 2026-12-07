@@ -147,6 +147,16 @@ modules, so there is nothing for candidates to travel on even if they should. An
 control-plane: it is per-call client logic that needs the call's sockets and clock, which is
 what a library is for. Process isolation is kept where it pays: the servers.
 
+### Testing against a real browser
+
+Every ICE test has had this project's code on both ends, so tests can agree with each other and still
+disagree with the rest of the world. `voip_sip::nat::probe` runs the agent against a browser: a
+loopback-only web server serves a page that makes the browser offer, the agent answers (ICE only: a
+browser insists on DTLS, which this project does not speak, so the answer carries a deliberately fake
+fingerprint), and ICE runs between them over real UDP. The agent's counters say how far the browser's
+packets got when something goes wrong, and each captured offer is sanitized and saved as a test
+fixture. See `docs/BROWSER_TESTING.md`.
+
 ## Security model
 
 | Layer | Mechanism |

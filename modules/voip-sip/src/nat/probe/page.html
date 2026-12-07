@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ICE probe</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .4rem .9rem; margin: .2rem .4rem .2rem 0; }
+  pre { background: #111; color: #ddd; padding: 1rem; overflow: auto; white-space: pre-wrap; min-height: 12rem; }
+  li { margin: .6rem 0; }
+</style>
+<h1>ICE probe</h1>
+<p>Tests this project's ICE agent against <b>this browser</b>: the browser offers, the agent answers, and ICE
+runs between them for real. The browser will report a failed DTLS connection at the end. That is expected:
+the probe speaks ICE only, and ICE is what is being tested.</p>
+<ol>
+  <li><button id="mic">1. Allow microphone</button>
+      Browsers hide your real addresses behind <code>.local</code> names until you do. Nothing is recorded.</li>
+  <li><label><input type="checkbox" id="stun"> also use a public STUN server (contacts stun.l.google.com)</label></li>
+  <li><button id="go">2. Run the test</button> <button id="copy">Copy log</button></li>
+</ol>
+<pre id="log"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const t0 = performance.now();
+const log = s => { $('log').textContent += ((performance.now() - t0) / 1000).toFixed(1).padStart(6) + 's  ' + s + '\n'; };
+
+async function browserName() {
+  if (navigator.brave && await navigator.brave.isBrave().catch(() => false)) return 'brave';
+  const u = navigator.userAgent;
+  return /Firefox\//.test(u) ? 'firefox' : /Edg\//.test(u) ? 'edge' : /Chrome\//.test(u) ? 'chrome' : 'other';
+}
+
+if (typeof RTCPeerConnection === 'undefined') {
+  log('WebRTC is not available in this browser (expected for Tor Browser, which disables it).');
+  $('go').disabled = true;
+}
+
+$('mic').onclick = async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach(t => t.stop());
+    log('microphone permission granted; the microphone was stopped again');
+  } catch (e) { log('microphone: ' + e.name + ': ' + e.message); }
+};
+
+$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).then(() => log('log copied'));
+
+$('go').onclick = async () => {
+  const name = await browserName();
+  log('browser: ' + name + '   ' + navigator.userAgent);
+  const pc = new RTCPeerConnection({ iceServers: $('stun').checked ? [{ urls: 'stun:stun.l.google.com:19302' }] : [] });
+  pc.oniceconnectionstatechange = () => log('iceConnectionState: ' + pc.iceConnectionState);
+  pc.onconnectionstatechange = () => log('connectionState: ' + pc.connectionState +
+      (pc.connectionState === 'failed' ? '   (expected: the probe does not speak DTLS)' : ''));
+  pc.onicegatheringstatechange = () => log('iceGatheringState: ' + pc.iceGatheringState);
+  pc.addTransceiver('audio', { direction: 'sendrecv' });
+  await pc.setLocalDescription(await pc.createOffer());
+  if (pc.iceGatheringState !== 'complete') {
+    await new Promise(r => pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r()));
+  }
+  const sdp = pc.localDescription.sdp;
+  const cands = sdp.split('\n').filter(l => l.startsWith('a=candidate'));
+  const hidden = cands.filter(l => / typ host/.test(l) && /\.local /.test(l)).length;
+  log('gathered ' + cands.length + ' candidates (' + hidden + ' hidden behind .local names)');
+  const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'x-probe-browser': name }, body: sdp });
+  const answer = await res.text();
+  if (!res.ok) { log('the probe refused the offer (' + res.status + '): ' + answer); return; }
+  log('answer received (' + answer.split('\n').length + ' lines); applying it');
+  try {
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    log('answer accepted');
+  } catch (e) {
+    log('setRemoteDescription FAILED: ' + e.name + ': ' + e.message);
+    return;
+  }
+  setTimeout(() => log('RESULT after 20s: iceConnectionState=' + pc.iceConnectionState + '  connectionState=' + pc.connectionState), 20000);
+};
+</script>
