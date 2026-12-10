@@ -32,7 +32,7 @@ fn snap(status: SessionStatus, stats: IceStats) -> Snapshot {
 const REAL_ANSWER: &str = "v=0\r\no=- 1 1 IN IP4 192.168.0.109\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\nm=audio 33626 UDP/TLS/RTP/SAVPF 0 8\r\n\
 c=IN IP4 192.168.0.109\r\na=mid:0\r\na=ice-ufrag:Zq9fRealUfrag\r\na=ice-pwd:RealPasswordRealPassw0rd\r\n\
 a=fingerprint:sha-256 12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0\r\n\
-a=candidate:1 1 UDP 2130706431 192.168.0.109 33626 typ host\r\na=candidate:2 1 UDP 1677729535 2606:4700:4700::1111 33626 typ srflx raddr 192.168.0.109 rport 33626\r\n";
+a=candidate:41c57a9a8ca56f11 1 UDP 2130706431 192.168.0.109 33626 typ host\r\na=candidate:2 1 UDP 1677729535 2606:4700:4700::1111 33626 typ srflx raddr 192.168.0.109 rport 33626\r\n";
 
 /// Every kind of event, with something identifying in every field it has.
 fn events() -> Vec<ProbeEvent> {
@@ -79,7 +79,13 @@ fn nothing_the_probe_prints_names_a_machine() {
         "Zq9fRealUfrag", "RealPasswordRealPassw0rd", "12:34:56:78",
     ] {
         assert!(!text.contains(secret), "{secret:?} was printed:\n{text}");
-    }    // The word ".local" may appear in an explanation; a NAME ending in it must not.
+    }    // A foundation that is a hash of an address names the address as surely as the address does: this
+    // project's own is `wire_foundation("Host-<address>")`, and the printed answer once carried it.
+    for last in 0..=255u32 {
+        let hash = nat_traversal::ice::sdp::wire_foundation(&format!("Host-192.168.0.{last}"));
+        assert!(!text.contains(&hash), "the hash of 192.168.0.{last} was printed:\n{text}");
+    }
+    // The word ".local" may appear in an explanation; a NAME ending in it must not.
     assert!(!text.split_whitespace().any(|w| w.ends_with(".local") && w.len() > ".local".len()), "an mDNS name was printed:\n{text}");
 }
 

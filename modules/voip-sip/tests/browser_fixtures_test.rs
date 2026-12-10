@@ -52,6 +52,14 @@ fn violations(sdp: &str) -> Vec<String> {
                 found.push(format!("an mDNS name that was not replaced: {token}"));
             }
         }
+        if let Some(rest) = line.strip_prefix("a=candidate:") {
+            // A real foundation can encode the address it was derived from: this project's own is a hash
+            // of the candidate's type and address, reversible by hashing a /16. Sanitized ones are 1, 2, 3.
+            let foundation = rest.split(' ').next().unwrap_or("");
+            if foundation.is_empty() || foundation.len() > 3 || !foundation.chars().all(|c| c.is_ascii_digit()) {
+                found.push(format!("a candidate foundation that is not a sanitized number: {foundation}"));
+            }
+        }
         if let Some(u) = line.strip_prefix("a=ice-ufrag:") {
             if !u.chars().all(|c| c.is_ascii_lowercase()) {
                 found.push(format!("an ice-ufrag that is not a sanitized pattern: {u}"));
@@ -83,14 +91,14 @@ fn violations(sdp: &str) -> Vec<String> {
 }
 
 const UNSANITIZED: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=msid-semantic: WMS stream-AbC123\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\n\
-c=IN IP4 203.0.113.77\r\na=candidate:1 1 udp 1 9f3a1c2e-1111-4222-8333-444455556666.local 5 typ host\r\n\
-a=candidate:2 1 udp 1 192.168.1.23 5 typ host\r\na=candidate:3 1 udp 1 2606:4700::1111 5 typ host\r\na=ice-ufrag:Xy7z\r\n\
+c=IN IP4 203.0.113.77\r\na=candidate:3751285226 1 udp 1 9f3a1c2e-1111-4222-8333-444455556666.local 5 typ host\r\n\
+a=candidate:41c57a9a8ca56f11 1 udp 1 192.168.1.23 5 typ host\r\na=candidate:3 1 udp 1 2606:4700::1111 5 typ host\r\na=ice-ufrag:Xy7z\r\n\
 a=ice-pwd:asd88fgpdd777uzjYhagZg\r\na=fingerprint:sha-256 AB:CD:12:34\r\na=ssrc:1 cname:Zq9f/secretCname\r\n";
 
 #[test]
 fn the_guard_catches_every_kind_of_thing_an_unsanitized_capture_contains() {
     let found = violations(UNSANITIZED);
-    for needle in ["192.168.1.23", "2606:4700::1111", "mDNS name", "ice-ufrag", "ice-pwd", "fingerprint", "cname", "msid-semantic"] {
+    for needle in ["192.168.1.23", "2606:4700::1111", "mDNS name", "ice-ufrag", "ice-pwd", "fingerprint", "cname", "msid-semantic", "foundation"] {
         assert!(found.iter().any(|f| f.contains(needle)), "the guard missed {needle}: {found:?}");
     }
     assert!(!found.iter().any(|f| f.contains("203.0.113.77") || f.contains("127.0.0.1")), "documentation and loopback addresses are fine: {found:?}");
@@ -128,5 +136,24 @@ fn every_committed_capture_is_anonymous_and_is_read_by_the_parser() {
         if let Err(e) = webrtc_answer(&session, &local) {
             assert_eq!(e, voip_sip::nat::probe::ProbeError::NoAcceptableAudio, "{name}: {e}");
         }
+    }
+}
+
+#[test]
+fn the_directory_the_probe_saves_captures_in_is_not_committed_by_accident() {
+    // Captures are sanitized, but unreviewed: moving one into the fixtures directory is a decision.
+    let ignore = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.gitignore");
+    let text = std::fs::read_to_string(&ignore).unwrap_or_else(|e| panic!("{}: {e}", ignore.display()));
+    assert!(text.lines().any(|l| l.trim() == "/browser-fixtures/"), ".gitignore must list /browser-fixtures/");
+}
+
+#[test]
+fn the_guard_accepts_only_a_small_number_as_a_foundation() {
+    let line = |f: &str| format!("a=candidate:{f} 1 udp 2130706431 192.0.2.1 5000 typ host\r\n");
+    for ok in ["1", "2", "999"] {
+        assert!(violations(&line(ok)).is_empty(), "{ok} is a sanitized foundation");
+    }
+    for bad in ["1000", "abc", "a1", "41c57a9a8ca56f11", "3751285226", ""] {
+        assert!(violations(&line(bad)).iter().any(|v| v.contains("foundation")), "{bad:?} could encode an address and must be refused");
     }
 }

@@ -69,12 +69,21 @@ and the browser has to reach them.
 
 Each offer the probe receives is saved, **sanitized**, to `browser-fixtures/<browser>-<time>.sdp`.
 Sanitizing replaces addresses with documentation addresses (RFC 5737, RFC 3849), credentials and
-fingerprints with fixed patterns, and identifiers with placeholders, and leaves the structure exactly as
-it was. To keep one as a test:
+fingerprints with fixed patterns, candidate foundations with small numbers (a foundation can be a hash of
+the address it was derived from), and identifiers with placeholders, and leaves the structure exactly as
+it was. `browser-fixtures/` is git-ignored: moving a capture into the tests is the decision to commit it.
+To keep one as a test:
 
 ```bash
 mv browser-fixtures/*.sdp modules/voip-sip/tests/fixtures/browser/
 cargo test -p voip-sip --test browser_fixtures_test
+```
+
+A capture saved by an earlier version may still carry foundations that encode an address; this fixes
+them in place, and does nothing to a file that is already clean:
+
+```bash
+cargo run -p voip-sip --example sanitize_capture -- browser-fixtures/*.sdp
 ```
 
 That test fails the build if any file in the directory still contains a real-looking address,

@@ -161,6 +161,17 @@ hostnames, paths and credentials in every field where one could appear, a final 
 slips through anyway, and the real binary was run against a peer that completes, in a network namespace
 where the loopback interface held a convincing LAN address, and its output searched for that address.
 
+The next pasted log showed the guarantee was still not true. The answer the probe printed, described as
+safe to paste, carried a candidate foundation, and this project's foundation is a hash of the candidate's
+type and address (`Host-<address>`, FNV-1a). The sanitizer replaced every address and never looked at
+foundations, so hashing every address in a /16 and comparing recovered the machine's address from the
+printed value in 0.15 seconds, which was done, from the pasted log, to confirm it. The same recovery was
+tried on Chrome 158's foundations, assuming the CRC of type, address and protocol that older libwebrtc
+computed, and found nothing, so Chrome's current ones are apparently not reversible that way. Foundations
+are normalized regardless, because the guarantee should not depend on a browser's implementation, and a
+foundation is only ever compared for equality, so a small number loses nothing a test can use. The
+fixture guard refuses any foundation that is not a small number, and `browser-fixtures/` is git-ignored.
+
 ## What is not verified
 
 - **IPv6 on real sockets.** The sandbox this is developed in has no IPv6, so the IPv6 session tests run

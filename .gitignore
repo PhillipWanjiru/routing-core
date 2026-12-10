@@ -10,3 +10,7 @@
 # Packet captures are evidence, not source
 *.pcap
 *.pcapng
+
+# Where the browser probe saves what it captures. Sanitized, but unreviewed: moving a capture into
+# modules/voip-sip/tests/fixtures/browser/ is a decision, not something `git add -A` should make.
+/browser-fixtures/

@@ -42,6 +42,7 @@ struct Replacements {
     v6: usize,
     hosts: HashMap<String, String>,
     ufrags: HashMap<String, String>,
+    foundations: HashMap<String, usize>,
 }
 
 impl Replacements {
@@ -65,6 +66,16 @@ impl Replacements {
         };
         self.ips.insert(ip, r);
         r
+    }
+
+    /// A candidate's foundation as a small number, in the order foundations first appear. A foundation
+    /// is only ever compared for equality, so a number keeps everything a test can use. A real one can
+    /// hide the address it was derived from: this project's own is a hash of the candidate's type and
+    /// address, which anyone can reverse by hashing every address in a /16 (a fraction of a second),
+    /// and older libwebrtc used a CRC of the same.
+    fn foundation(&mut self, foundation: &str) -> usize {
+        let next = self.foundations.len() + 1;
+        *self.foundations.entry(foundation.to_string()).or_insert(next)
     }
 
     fn host(&mut self, name: &str) -> String {
@@ -137,7 +148,8 @@ fn sanitize_line(line: &str, r: &mut Replacements) -> String {
 
 /// Replace everything in `sdp` that identifies the machine or the session, leaving the structure
 /// as it was. Addresses become documentation addresses, credentials and fingerprints become
-/// fixed patterns of the same length, and identifiers become placeholders. Line endings are kept.
+/// fixed patterns of the same length, candidate foundations become small numbers, and identifiers
+/// become placeholders. Line endings are kept.
 ///
 /// Deterministic, and idempotent: sanitising its own output changes nothing.
 pub fn sanitize_sdp(sdp: &str) -> String {
@@ -158,7 +170,16 @@ pub fn sanitize_sdp(sdp: &str) -> String {
                 None => (raw, ""),
             },
         };
-        out.push_str(&sanitize_line(body, &mut r));
+        // `a=candidate:<foundation> ...`: the foundation first, then the rest of the line as any other.
+        let body = match body.strip_prefix("a=candidate:") {
+            Some(rest) => {
+                let (foundation, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+                let n = r.foundation(foundation);
+                if tail.is_empty() { format!("a=candidate:{n}") } else { format!("a=candidate:{n} {tail}") }
+            }
+            None => body.to_string(),
+        };
+        out.push_str(&sanitize_line(&body, &mut r));
         out.push_str(ending);
     }
     out

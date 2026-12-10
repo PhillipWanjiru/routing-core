@@ -71,6 +71,8 @@ minor release may change interfaces.
   sanitized (`sanitize_sdp`) and saved as a test fixture.
 - `tests/fixtures/browser/` and a guard test that fails the build if any committed fixture still holds a
   real address, credential or fingerprint.
+- The `sanitize_capture` example, which sanitizes saved captures in place, for ones made before the
+  foundation fix. It is idempotent.
 - `voip_sip::nat::probe::report`: everything the probe prints goes through one module that names
   candidate types and ports and never an address, redacts any address that slips through, and throttles
   status lines; `is_anonymous_ip` says which addresses name nobody.
@@ -96,6 +98,12 @@ minor release may change interfaces.
   media endpoint rather than reached over the IPC bus (see ARCHITECTURE).
 
 ### Fixed
+- The sanitizer left candidate foundations alone. This project's own foundation is a hash of the
+  candidate's type and address, which anyone can recover by hashing every address in a /16, so the
+  "sanitized" answer the probe printed, and any capture, still encoded the machine's address. Foundations
+  are now numbered 1, 2, 3 in order of first appearance (equality is all a foundation is used for), the
+  fixture guard refuses any other, and `browser-fixtures/` is git-ignored so a capture is committed only
+  by deciding to move it.
 - The probe printed the selected path of a completed session with `{:?}`, which names both addresses,
   although its output was described as free of them. It was found when the first real run was pasted:
   the earlier check had used a session that never completed, so the path was never printed. All output

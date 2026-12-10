@@ -162,6 +162,29 @@ fn ssrc_ids_are_kept_and_their_identifying_values_are_not() {
 }
 
 #[test]
+fn foundations_become_small_numbers_in_order_of_first_appearance() {
+    // A foundation is only ever compared for equality, so a number keeps everything a test can use.
+    let sdp = "m=audio 9 RTP/AVP 0\r\na=candidate:3751285226 1 udp 1 10.0.0.1 5 typ host\r\na=candidate:41c57a9a8ca56f11 1 udp 1 10.0.0.2 6 typ host\r\n\
+a=candidate:3751285226 2 udp 1 10.0.0.1 7 typ host\r\na=candidate:abc 1 udp 1 10.0.0.3 8 typ host\r\n";
+    let out = sanitize_sdp(sdp);
+    let foundations: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("a=candidate:")).map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(foundations, ["1", "2", "1", "3"], "{out}");
+}
+
+#[test]
+fn a_foundation_that_hashes_an_address_does_not_survive_and_cannot_be_recovered() {
+    // This project's own foundation is a hash of "Host-<address>". Hashing every address in a /16 and
+    // comparing recovers the address in a fraction of a second, and the sanitizer used to leave it alone.
+    let real = nat_traversal::ice::sdp::wire_foundation("Host-192.168.0.109");
+    let out = sanitize_sdp(&format!("m=audio 9 RTP/AVP 0\r\na=candidate:{real} 1 udp 1 192.168.0.109 5 typ host\r\n"));
+    assert!(!out.contains(&real), "{out}");
+    for last in 0..=255u32 {
+        let guess = nat_traversal::ice::sdp::wire_foundation(&format!("Host-192.168.0.{last}"));
+        assert!(!out.contains(&guess), "the output still carries the hash of 192.168.0.{last}: {out}");
+    }
+}
+
+#[test]
 fn line_endings_are_kept_whatever_they_are() {
     for (input, ending) in [("a=ice-ufrag:abcd\r\nm=audio 9 RTP/AVP 0\r\n", "\r\n"), ("a=ice-ufrag:abcd\nm=audio 9 RTP/AVP 0\n", "\n")] {
         let out = sanitize_sdp(input);
