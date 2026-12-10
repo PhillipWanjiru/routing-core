@@ -144,7 +144,19 @@ into a public repository. Because the repository is public, a guard test now fai
 committed fixture still contains a real address, credential or fingerprint, and the guard is itself
 mutation-checked, so it cannot silently check nothing.
 
+The first run on a real machine found a failure no test here could. A session test took the first
+loopback candidate and sent to it from an IPv4 socket; on a machine with IPv6 the default policy lists
+`::1` first, so exactly one test failed there and in CI, while the development sandbox, which has no
+IPv6 at all, passed it every time. It was identified from the arithmetic of the failing total (the
+tests that ran added up to exactly one short of the end of `ice_session_test`), reproduced by injecting
+an IPv6 loopback candidate at the front of the list, and fixed by pinning the tests that are not about
+families to IPv4 and writing the ones that are.
+
 ## What is not verified
+
+- **IPv6 on real sockets.** The sandbox this is developed in has no IPv6, so the IPv6 session tests run
+  only where it exists (CI, the maintainer's machine) and print SKIPPED elsewhere. Until a run is
+  recorded they are unverified. They exist because their absence hid a bug.
 
 - **Interoperability.** The oracle is this project's own reading of the RFCs,
   not an independent stack. Testing against a third-party ICE/TURN/SIP

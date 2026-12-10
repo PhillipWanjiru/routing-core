@@ -24,8 +24,39 @@ fn fast_ice() -> IceConfig {
         nomination: Nomination::Regular { delay: ms(100) },
     }
 }
+/// IPv4 only. Most of these tests are about sessions, not address families, and which families a
+/// machine has varies: a development sandbox may have no IPv6 at all, while a laptop and a CI runner
+/// have `::1`, and the default policy lists IPv6 first. Pinning the family makes the tests mean the
+/// same on every machine. IPv6 has its own tests at the end of this file.
 fn cfg() -> SessionConfig {
-    SessionConfig { policy: HostPolicy { include_loopback: true, ..HostPolicy::default() }, ice: fast_ice(), max_duration: Duration::from_secs(60) }
+    SessionConfig {
+        policy: HostPolicy { include_loopback: true, ipv6: false, ..HostPolicy::default() },
+        ice: fast_ice(),
+        max_duration: Duration::from_secs(60),
+    }
+}
+
+/// Both families, IPv6 preferred, as a real machine offers them.
+fn dual_stack() -> SessionConfig {
+    SessionConfig { policy: HostPolicy { include_loopback: true, ..HostPolicy::default() }, ..cfg() }
+}
+
+fn ipv6_only() -> SessionConfig {
+    SessionConfig { policy: HostPolicy { include_loopback: true, ipv4: false, ipv6: true, ..HostPolicy::default() }, ..cfg() }
+}
+
+/// Whether this machine can use IPv6 loopback at all.
+fn has_ipv6_loopback() -> bool {
+    std::net::UdpSocket::bind("[::1]:0").is_ok()
+}
+
+/// A test that needs IPv6 says so, visibly, when it cannot run. A silent pass would be a lie.
+fn skip_without_ipv6() -> bool {
+    if has_ipv6_loopback() {
+        return false;
+    }
+    eprintln!("SKIPPED: this machine has no IPv6 loopback, so this test cannot run here");
+    true
 }
 
 /// Two sessions facing each other: A offers and controls, B answers and is controlled.
@@ -195,6 +226,12 @@ async fn a_session_that_runs_out_of_time_while_checking_says_so_and_frees_its_so
 // checks against the same swapped value. So these tests use a raw socket as the peer and check
 // what a session puts on the wire, and what it accepts, against the credentials its description
 // *promised*, which is what a browser or any other stack will go by.
+//
+// Each runs under the IPv4-only policy and under the dual-stack one: a dual-stack machine lists
+// IPv6 candidates first, and a test that took "the first loopback candidate" broke on exactly that.
+
+const PEER_UFRAG: &str = "peer";
+const PEER_PWD: &str = "peerPasswordPeerPassword01";
 
 /// Wait for the reply to the request with this transaction ID. The session is itself sending
 /// checks to the peer socket, so those are skipped.
@@ -209,20 +246,22 @@ async fn reply_to(peer: &UdpSocket, txn: [u8; 12]) -> Vec<u8> {
     }
 }
 
-const PEER_UFRAG: &str = "peer";
-const PEER_PWD: &str = "peerPasswordPeerPassword01";
-
-#[tokio::test]
-async fn a_session_addresses_and_signs_its_checks_with_the_credentials_the_sdp_promised() {
+/// An IPv4 peer, described as a remote candidate.
+async fn ipv4_peer() -> (UdpSocket, IceDescription) {
     let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let peer_addr = peer.local_addr().unwrap();
+    let addr = peer.local_addr().unwrap();
     let remote = IceDescription {
         ufrag: Some(PEER_UFRAG.into()), pwd: Some(PEER_PWD.into()),
-        candidates: vec![Candidate::new(CandidateType::Host, peer_addr, peer_addr, 65535, 1)], ..Default::default()
+        candidates: vec![Candidate::new(CandidateType::Host, addr, addr, 65535, 1)], ..Default::default()
     };
-    let p = Prepared::prepare(&cfg()).unwrap();
+    (peer, remote)
+}
+
+async fn checks_are_addressed_and_signed_with_the_promised_credentials(config: SessionConfig) {
+    let (peer, remote) = ipv4_peer().await;
+    let p = Prepared::prepare(&config).unwrap();
     let (our_ufrag, our_pwd) = (p.local_description().ufrag.unwrap(), p.local_description().pwd.unwrap());
-    let _session = p.start(&cfg(), remote, IceRole::Controlling).unwrap();
+    let _session = p.start(&config, remote, IceRole::Controlling).unwrap();
 
     let mut buf = [0u8; 1500];
     let (n, _) = tokio::time::timeout(Duration::from_secs(3), peer.recv_from(&mut buf)).await.expect("a check arrives").unwrap();
@@ -237,18 +276,29 @@ async fn a_session_addresses_and_signs_its_checks_with_the_credentials_the_sdp_p
 }
 
 #[tokio::test]
-async fn a_session_accepts_a_check_made_with_the_credentials_it_promised_and_refuses_the_other_way_round() {
-    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let peer_addr = peer.local_addr().unwrap();
-    let remote = IceDescription {
-        ufrag: Some(PEER_UFRAG.into()), pwd: Some(PEER_PWD.into()),
-        candidates: vec![Candidate::new(CandidateType::Host, peer_addr, peer_addr, 65535, 1)], ..Default::default()
-    };
-    let p = Prepared::prepare(&cfg()).unwrap();
+async fn a_session_addresses_and_signs_its_checks_with_the_credentials_the_sdp_promised() {
+    checks_are_addressed_and_signed_with_the_promised_credentials(cfg()).await;
+}
+
+#[tokio::test]
+async fn a_dual_stack_session_does_the_same_facing_an_ipv4_peer() {
+    checks_are_addressed_and_signed_with_the_promised_credentials(dual_stack()).await;
+}
+
+async fn accepts_promised_credentials_and_refuses_the_other_way_round(config: SessionConfig) {
+    let (peer, remote) = ipv4_peer().await;
+    let p = Prepared::prepare(&config).unwrap();
     let local = p.local_description();
     let (our_ufrag, our_pwd) = (local.ufrag.clone().unwrap(), local.pwd.clone().unwrap());
-    let target = local.candidates.iter().find(|c| c.transport_addr.ip().is_loopback()).expect("a loopback candidate").transport_addr;
-    let session = p.start(&cfg(), remote, IceRole::Controlling).unwrap();
+    // The peer is an IPv4 socket, so it can only reach an IPv4 candidate, and on a dual-stack machine
+    // the first loopback candidate is `::1`. Choose by family, not by position.
+    let target = local
+        .candidates
+        .iter()
+        .find(|c| c.transport_addr.is_ipv4() && c.transport_addr.ip().is_loopback())
+        .expect("an IPv4 loopback candidate")
+        .transport_addr;
+    let session = p.start(&config, remote, IceRole::Controlling).unwrap();
 
     // A check, as the peer would build it from our SDP: USERNAME "our-ufrag:peer-ufrag", signed with OUR password.
     let check = |username: String, key: &str| {
@@ -262,9 +312,13 @@ async fn a_session_accepts_a_check_made_with_the_credentials_it_promised_and_ref
     };
     let class_of_reply = |raw: &[u8]| -> (MessageClass, u16) {
         let m = parse_message(raw).unwrap();
-        let code = decode_attributes(&m.attributes_raw, &m.transaction_id).iter().find_map(|a| if let Attribute::ErrorCode { code, .. } = a { Some(*code) } else { None }).unwrap_or(0);
+        let code = decode_attributes(&m.attributes_raw, &m.transaction_id)
+            .iter()
+            .find_map(|a| if let Attribute::ErrorCode { code, .. } = a { Some(*code) } else { None })
+            .unwrap_or(0);
         (m.class, code)
     };
+
     peer.send_to(&check(format!("{our_ufrag}:{PEER_UFRAG}"), &our_pwd), target).await.unwrap();
     let ok = reply_to(&peer, [0x42; 12]).await;
     assert_eq!(class_of_reply(&ok), (MessageClass::SuccessResponse, 0), "the promised credentials are accepted");
@@ -273,4 +327,58 @@ async fn a_session_accepts_a_check_made_with_the_credentials_it_promised_and_ref
     let refused = reply_to(&peer, [0x42; 12]).await;
     assert_eq!(class_of_reply(&refused), (MessageClass::ErrorResponse, 401), "the other way round is refused");
     assert_eq!((session.stats().answered, session.stats().unauthorized), (1, 1));
+}
+
+#[tokio::test]
+async fn a_session_accepts_a_check_made_with_the_credentials_it_promised_and_refuses_the_other_way_round() {
+    accepts_promised_credentials_and_refuses_the_other_way_round(cfg()).await;
+}
+
+#[tokio::test]
+async fn a_dual_stack_session_does_the_same_when_ipv6_loopback_is_listed_first() {
+    accepts_promised_credentials_and_refuses_the_other_way_round(dual_stack()).await;
+}
+
+// ─── Address families ──────────────────────────────────────────────
+
+#[tokio::test]
+async fn the_ipv4_only_policy_offers_no_ipv6_candidate_on_any_machine() {
+    let d = Prepared::prepare(&cfg()).unwrap().local_description();
+    assert!(!d.candidates.is_empty() && d.candidates.iter().all(|c| c.transport_addr.is_ipv4()), "{:?}", d.candidates);
+}
+
+#[tokio::test]
+async fn two_sessions_complete_over_ipv6_when_the_machine_has_it() {
+    if skip_without_ipv6() {
+        return;
+    }
+    let c = ipv6_only();
+    let (a, b) = connected(&c);
+    assert!(addresses(&a).iter().all(|x| x.is_ipv6()) && !addresses(&a).is_empty(), "{:?}", addresses(&a));
+    let (sa, sb) = tokio::join!(a.settled(Duration::from_secs(10)), b.settled(Duration::from_secs(10)));
+    let (SessionStatus::Completed(pa), SessionStatus::Completed(_)) = (sa, sb) else { panic!("both must complete over IPv6: {sa:?} / {sb:?}") };
+    assert!(pa.local.is_ipv6() && pa.remote.is_ipv6(), "{pa:?}");
+    let addrs = addresses(&a);
+    drop(a);
+    for addr in addrs {
+        assert!(becomes_free(addr, Duration::from_secs(2)).await, "hanging up must free {addr}");
+    }
+}
+
+#[tokio::test]
+async fn a_dual_stack_session_lists_ipv6_first_still_offers_ipv4_and_closes_both() {
+    if skip_without_ipv6() {
+        return;
+    }
+    let c = dual_stack();
+    let (a, b) = connected(&c);
+    let addrs = addresses(&a);
+    assert!(addrs.first().is_some_and(|x| x.is_ipv6()), "IPv6 is preferred, so it comes first: {addrs:?}");
+    assert!(addrs.iter().any(|x| x.is_ipv4()), "and IPv4 is still offered: {addrs:?}");
+    let (sa, sb) = tokio::join!(a.settled(Duration::from_secs(10)), b.settled(Duration::from_secs(10)));
+    assert!(matches!((sa, sb), (SessionStatus::Completed(_), SessionStatus::Completed(_))), "{sa:?} / {sb:?}");
+    drop(a);
+    for addr in addrs {
+        assert!(becomes_free(addr, Duration::from_secs(2)).await, "hanging up must free {addr}, of either family");
+    }
 }

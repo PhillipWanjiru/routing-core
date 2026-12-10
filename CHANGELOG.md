@@ -91,6 +91,12 @@ minor release may change interfaces.
   media endpoint rather than reached over the IPC bus (see ARCHITECTURE).
 
 ### Fixed
+- A session test took the first loopback candidate and sent to it from an IPv4 socket. On a machine
+  with IPv6 the default policy lists `::1` first, so it failed there, and failed CI, while the
+  development sandbox, which has no IPv6, passed it. The session and probe tests are now pinned to
+  IPv4; the two credential tests run under both the IPv4 and the dual-stack policy and choose their
+  target by address family, not by position; and IPv6 has its own tests, which print SKIPPED on a
+  machine without it instead of passing silently.
 - A cancelled ICE run left its sockets open. `run_agent` spawns a reader task per socket and
   tracked them in a plain `Vec<JoinHandle>`, but dropping a `JoinHandle` does not stop a task, so
   aborting a run (which is how a call's ICE session ends) left every reader alive, each holding

@@ -56,10 +56,11 @@ const SECRETS: [&str; 11] = [
     "Xy7z", "asd88fgpdd777uzjYhagZg", "AB:CD:12:34", "Zq9f/secretCname", "stream-AbC123", "track-XyZ789",
 ];
 
-/// Loopback included and quick timers: what a test machine needs.
+/// Loopback included, IPv4 only, and quick timers: what a test machine needs.
 fn session_cfg() -> SessionConfig {
     SessionConfig {
-        policy: HostPolicy { include_loopback: true, ..HostPolicy::default() },
+        // IPv4 only: these tests are about the probe, not address families, and a machine's families vary.
+        policy: HostPolicy { include_loopback: true, ipv6: false, ..HostPolicy::default() },
         ice: IceConfig {
             ta: Duration::from_millis(20), min_rto: Duration::from_millis(100), max_transmissions: 7, final_wait_multiplier: 16,
             nomination: Nomination::Regular { delay: Duration::from_millis(100) },
