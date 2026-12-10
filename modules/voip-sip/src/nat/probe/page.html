@@ -13,7 +13,9 @@ runs between them for real. The browser will report a failed DTLS connection at 
 the probe speaks ICE only, and ICE is what is being tested.</p>
 <ol>
   <li><button id="mic">1. Allow microphone</button>
-      Browsers hide your real addresses behind <code>.local</code> names until you do. Nothing is recorded.</li>
+      Browsers hide your real addresses behind <code>.local</code> names until you allow it, and Firefox only
+      while the microphone is actually on. So the page keeps it on while your browser gathers its addresses,
+      a few seconds, and your browser shows its recording indicator. Nothing is recorded, played or sent.</li>
   <li><label><input type="checkbox" id="stun"> also use a public STUN server (contacts stun.l.google.com)</label></li>
   <li><button id="go">2. Run the test</button> <button id="copy">Copy log</button></li>
 </ol>
@@ -34,17 +36,35 @@ if (typeof RTCPeerConnection === 'undefined') {
   $('go').disabled = true;
 }
 
-$('mic').onclick = async () => {
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-    s.getTracks().forEach(t => t.stop());
-    log('microphone permission granted; the microphone was stopped again');
-  } catch (e) { log('microphone: ' + e.name + ': ' + e.message); }
-};
+// Some browsers reveal real addresses only while the microphone is on, so it is on while they gather and
+// let go the moment they have. Nothing is recorded, played or sent: the stream is never attached to anything.
+let mic = null;
+function releaseMicrophone() {
+  if (!mic) return;
+  mic.getTracks().forEach(t => t.stop());
+  mic = null;
+  log('microphone released');
+}
+addEventListener('beforeunload', releaseMicrophone);
 
+async function acquireMicrophone() {
+  if (mic && mic.getTracks().some(t => t.readyState === 'live')) return true;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    log('microphone is on while your browser gathers its addresses (it shows a recording indicator); nothing is recorded, played or sent');
+    return true;
+  } catch (e) {
+    mic = null;
+    log('microphone: ' + e.name + ': ' + e.message);
+    return false;
+  }
+}
+
+$('mic').onclick = acquireMicrophone;
 $('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).then(() => log('log copied'));
 
-$('go').onclick = async () => {
+async function runTest() {
+  await acquireMicrophone();
   const name = await browserName();
   log('browser: ' + name + '   ' + navigator.userAgent);
   const pc = new RTCPeerConnection({ iceServers: $('stun').checked ? [{ urls: 'stun:stun.l.google.com:19302' }] : [] });
@@ -57,6 +77,7 @@ $('go').onclick = async () => {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise(r => pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r()));
   }
+  releaseMicrophone(); // the addresses are gathered; the microphone is no longer needed
   const sdp = pc.localDescription.sdp;
   const cands = sdp.split('\n').filter(l => l.startsWith('a=candidate'));
   const hidden = cands.filter(l => / typ host/.test(l) && /\.local /.test(l)).length;
@@ -73,5 +94,9 @@ $('go').onclick = async () => {
     return;
   }
   setTimeout(() => log('RESULT after 20s: iceConnectionState=' + pc.iceConnectionState + '  connectionState=' + pc.connectionState), 20000);
+}
+
+$('go').onclick = async () => {
+  try { await runTest(); } catch (e) { log('error: ' + e.name + ': ' + e.message); releaseMicrophone(); }
 };
 </script>

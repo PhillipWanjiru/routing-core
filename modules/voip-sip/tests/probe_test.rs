@@ -396,7 +396,7 @@ async fn an_offer_the_probe_cannot_use_is_refused_with_a_reason_that_says_what_t
         .join("\r\n") + "\r\n";
     let (status, _, body) = raw(port, &post("/offer", &host, "", &mdns_only)).await;
     assert_eq!(status, 422, "{body}");
-    assert!(body.contains("microphone") && body.contains(".local"), "it must tell the user what to do: {body}");
+    assert!(body.contains("microphone") && body.contains(".local") && body.contains("Firefox") && body.contains("about:config"), "it must tell the user what to do, per browser: {body}");
 
     let video_only = "v=0\r\no=- 1 1 IN IP4 1.2.3.4\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\n";
     assert_eq!(raw(port, &post("/offer", &host, "", video_only)).await.0, 422);
@@ -563,4 +563,22 @@ async fn an_ice_lite_offer_makes_the_probe_the_controlling_agent() {
         }
     }
     assert_eq!(role, Some(IceRole::Controlling));
+}
+
+#[tokio::test]
+async fn the_page_keeps_the_microphone_on_only_while_addresses_are_gathered_and_always_lets_it_go() {
+    // Some browsers reveal real addresses only while the microphone is on, so the page turns it on. A
+    // test page that left a microphone running would be a real harm, so this reads the page's source for
+    // the three ways the microphone must be released. It cannot run the page; it keeps the release from
+    // being deleted unnoticed.
+    let (port, _rx) = start_server(None).await;
+    let (_, _, page) = raw(port, &get("/", &format!("localhost:{port}"))).await;
+    assert!(page.contains("mic.getTracks().forEach(t => t.stop())"), "the tracks are actually stopped");
+    assert!(page.contains("addEventListener('beforeunload', releaseMicrophone)"), "closing the page releases it");
+    assert!(page.contains("catch (e) { log('error: ' + e.name + ': ' + e.message); releaseMicrophone(); }"), "an error releases it");
+    let gathered = page.find("pc.iceGatheringState === 'complete'").expect("the page waits for gathering");
+    let released = page[gathered..].find("releaseMicrophone();").map(|i| gathered + i).expect("it is released once gathering is complete");
+    let posted = page.find("fetch('/offer'").expect("the offer is posted");
+    assert!(released < posted, "and that happens before the offer is even sent, so it is on for seconds, not for the whole test");
+    assert!(page.contains("nothing is recorded, played or sent"), "and the page says what it does with it");
 }

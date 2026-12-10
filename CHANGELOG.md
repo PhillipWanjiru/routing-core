@@ -98,6 +98,13 @@ minor release may change interfaces.
   media endpoint rather than reached over the IPC bus (see ARCHITECTURE).
 
 ### Fixed
+- The probe's page stopped the microphone the moment permission was granted. Chrome and Brave keep
+  revealing real addresses after that; Firefox does not, so its first run offered only `.local` names and
+  the probe refused it. The page now keeps the microphone on only while the browser gathers its addresses,
+  a few seconds, releases it the moment gathering completes, and releases it on an error and when the page
+  closes. A test reads the page for each release path, since a page that left a microphone running would
+  be a real harm. The refusal message now says what to do for each browser. That this fixes Firefox is a
+  hypothesis until it has been re-run.
 - The sanitizer left candidate foundations alone. This project's own foundation is a hash of the
   candidate's type and address, which anyone can recover by hashing every address in a /16, so the
   "sanitized" answer the probe printed, and any capture, still encoded the machine's address. Foundations

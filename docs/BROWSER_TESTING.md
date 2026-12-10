@@ -29,8 +29,10 @@ The first build takes a minute. It prints `ICE probe listening on http://localho
 
 1. Open that address in the browser.
 2. Press **1. Allow microphone** and allow it. Browsers hide your real addresses behind `.local` names
-   until you do; without this the probe has no usable candidates to talk to. Nothing is recorded, and
-   the microphone is stopped again immediately.
+   until you do, and Firefox only while the microphone is actually on; without real addresses the probe
+   has no usable candidates to talk to. So the page keeps the microphone on for the few seconds your
+   browser takes to gather its addresses, then releases it, and your browser shows its recording
+   indicator meanwhile. Nothing is recorded, played or sent.
 3. Press **2. Run the test** and wait about 25 seconds. The page prints each state change and, after 20
    seconds, a `RESULT` line.
 4. In the terminal the probe prints what it saw and a plain-language diagnosis. Press Ctrl-C when it says
@@ -58,7 +60,7 @@ that means this agent and the browser disagree), or ICE completed.
 | Browser | Expectation |
 |---|---|
 | Chrome | Works; the first run is recorded in `docs/INTEROP.md`. Host addresses stay hidden behind `.local` until you allow the microphone. |
-| Firefox | Should work. If it has no microphone the permission step fails, the addresses stay hidden, and the probe says so. The setting `media.peerconnection.ice.obfuscate_host_addresses` in `about:config` controls this; turn it off only for the test and restore it afterwards. |
+| Firefox | The first run (2026-12-10) was refused: Firefox offered only `.local` names even after microphone permission, because the page had stopped the microphone at once. The page now keeps it on while Firefox gathers, which is the likely fix and is untested until re-run. If it still fails, turn off `media.peerconnection.ice.obfuscate_host_addresses` in `about:config` for the test and restore it afterwards. |
 | Brave | Has its own WebRTC IP-handling setting (`brave://settings/privacy`). If the page reports 0 host candidates, that setting is hiding them, and the result is itself worth recording. |
 | Tor Browser | WebRTC is **disabled by design**; the page will say so. That is the correct result. Do not enable it: doing so defeats the protection Tor Browser exists to give. |
 

@@ -145,8 +145,11 @@ fn file_safe(name: &str) -> String {
 fn explain(skipped: &[Skip], why: String) -> String {
     if skipped.iter().any(|s| matches!(s, Skip::Hostname(_))) {
         format!(
-            "{why}. The browser offered only .local (mDNS) names, which this probe never resolves. \
-             Press 'Allow microphone' on the page so the browser reveals its real addresses, then run the test again."
+            "{why}. The browser offered only .local (mDNS) names, which this probe never resolves. Chrome and Brave \
+             reveal real addresses once the microphone is allowed; Firefox only while it is actually on, which the page \
+             arranges while the browser gathers. If you still see this, allow the microphone for localhost and run the \
+             test again, or turn off media.peerconnection.ice.obfuscate_host_addresses in about:config for the test \
+             and restore it afterwards."
         )
     } else {
         why
