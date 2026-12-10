@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 pub mod http;
+pub mod report;
 
 // ─── Sanitising a captured SDP ─────────────────────────────────────
 
@@ -359,4 +360,23 @@ pub fn diagnose(snapshot: &Snapshot) -> Vec<String> {
         out.push("Still checking: nothing conclusive yet.".to_string());
     }
     out
+}
+
+/// An address that identifies nothing: loopback, unspecified, or one reserved for documentation
+/// (RFC 5737 for IPv4, RFC 3849 for IPv6). The sanitizer produces these; anything else is a real
+/// address of somebody's machine.
+pub fn is_anonymous_ip(ip: IpAddr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() {
+        return true;
+    }
+    match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            matches!((o[0], o[1], o[2]), (192, 0, 2) | (198, 51, 100) | (203, 0, 113))
+        }
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            s[0] == 0x2001 && s[1] == 0x0db8
+        }
+    }
 }

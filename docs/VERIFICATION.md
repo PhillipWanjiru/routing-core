@@ -64,6 +64,7 @@ one can quietly agree with a wrong implementation.
 | Per-call ICE session | 11 | 11 |
 | Browser probe: sanitizer, answer builder, diagnosis, local web server | 51 | 51 |
 | Fixture anonymity guard | 9 | 9 |
+| Probe output: no address, throttled status | 17 | 17 |
 
 Each count is *after* the test fixes described below; the first pass found
 weak tests in three of the four areas.
@@ -152,6 +153,14 @@ tests that ran added up to exactly one short of the end of `ice_session_test`), 
 an IPv6 loopback candidate at the front of the list, and fixed by pinning the tests that are not about
 families to IPv4 and writing the ones that are.
 
+The same first run found a second thing. The probe printed the selected path of a completed session with
+`{:?}`, which names both addresses, although its output had been described as free of them. The check
+had been made against a session that never completed, so the path was never printed: it looked at the one
+case that could not leak. All output now goes through one module, a test feeds it real-looking addresses,
+hostnames, paths and credentials in every field where one could appear, a final pass redacts anything that
+slips through anyway, and the real binary was run against a peer that completes, in a network namespace
+where the loopback interface held a convincing LAN address, and its output searched for that address.
+
 ## What is not verified
 
 - **IPv6 on real sockets.** The sandbox this is developed in has no IPv6, so the IPv6 session tests run
@@ -161,10 +170,10 @@ families to IPv4 and writing the ones that are.
 - **Interoperability.** The oracle is this project's own reading of the RFCs,
   not an independent stack. Testing against a third-party ICE/TURN/SIP
   implementation is still to do.
-- **A real browser.** The probe is built and tested against a stand-in browser that is this project's
-  own code, so it shows the plumbing is connected, not that a real browser agrees. No capture from a
-  real browser is committed and no live run has been recorded yet. The Chrome, Firefox and SIP-stack
-  offers in the tests are still written from memory.
+- **Real browsers, beyond one.** One run is recorded: Chrome 158 on Linux, host candidates, one machine
+  (`docs/INTEROP.md`). Firefox and Brave are untested; so are IPv6, NAT, server-reflexive and relayed paths,
+  and this agent as the controlling side. The Firefox and SIP-stack offers in the tests are still written
+  from memory.
 - **Real NATs.** The models are simplifications.
 - **A live IPv6 interface.** The interface parser's IPv6 branch is checked with
   hand-built address structures, because the machine it was developed on had no IPv6

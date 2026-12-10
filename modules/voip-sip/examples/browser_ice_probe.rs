@@ -15,9 +15,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
-use voip_sip::nat::probe::diagnose;
+use std::collections::HashMap;
 use voip_sip::nat::probe::http::{serve, ProbeConfig, ProbeEvent};
-use voip_sip::nat::session::{SessionConfig, SessionStatus};
+use voip_sip::nat::probe::report::{report, StatusThrottle};
+use voip_sip::nat::session::SessionConfig;
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
@@ -44,42 +45,25 @@ async fn main() -> std::io::Result<()> {
 
     let started = std::time::Instant::now();
     let at = move || format!("[{:>6.1}s]", started.elapsed().as_secs_f32());
-    let mut last_status = None;
+    // One throttle per browser, so two runs at once do not hide each other's updates.
+    let mut throttles: HashMap<String, StatusThrottle> = HashMap::new();
     while let Some(event) = rx.recv().await {
-        match event {
-            ProbeEvent::Offer { browser, candidates, skipped, lite, trickle, saved } => {
-                println!("{} {browser}: offer received: {candidates} usable candidate(s), {} skipped as unsupported, lite={lite}, trickle={trickle}", at(), skipped.len());
-                for s in &skipped {
-                    println!("{}   skipped: {s:?}", at());
-                }
-                if let Some(path) = saved {
-                    println!("{}   sanitized fixture saved: {}", at(), path.display());
-                }
+        if let ProbeEvent::Status { browser, snapshot } = &event {
+            let throttle = throttles.entry(browser.clone()).or_insert_with(|| StatusThrottle::new(Duration::from_secs(10)));
+            if !throttle.admit(snapshot, std::time::Instant::now()) {
+                continue;
             }
-            ProbeEvent::Answer { browser, sdp, role, offered } => {
-                println!("{} {browser}: answering as {role:?}, having been offered {offered} candidate(s). The answer (addresses and credentials replaced, so this is safe to paste), in case the browser refuses it:", at());
-                for line in voip_sip::nat::probe::sanitize_sdp(&sdp).lines() {
-                    println!("      | {line}");
-                }
-            }
-            ProbeEvent::Status { browser, snapshot } => {
-                if last_status != Some(snapshot) {
-                    let s = snapshot.stats;
-                    println!(
-                        "{} {browser}: {:?}   [datagrams {} = not-STUN {} + requests {} + responses {} + other {}; requests answered {}, 401 {}, 400 {}, 487 {}, dropped {}]",
-                        at(), snapshot.status, s.datagrams, s.not_stun, s.requests, s.responses, s.other, s.answered, s.unauthorized, s.bad_requests, s.role_conflicts, s.ignored_requests
-                    );
-                    last_status = Some(snapshot);
-                }
-            }
-            ProbeEvent::Closed { browser, last } => {
-                println!("{} {browser}: session ended ({}).", at(), if matches!(last.status, SessionStatus::Completed(_)) { "completed" } else { "did not complete" });
-                for line in diagnose(&last) {
-                    println!("      -> {line}");
-                }
-                println!();
-            }
-            ProbeEvent::Refused { status, reason } => println!("{} refused a request ({status}): {reason}", at()),
+        }
+        // Everything printed goes through `report`, which guarantees no line names an address.
+        let mut lines = report(&event).into_iter();
+        if let Some(headline) = lines.next() {
+            println!("{} {headline}", at());
+        }
+        for line in lines {
+            println!("{line}");
+        }
+        if matches!(event, ProbeEvent::Closed { .. }) {
+            println!();
         }
     }
     Ok(())

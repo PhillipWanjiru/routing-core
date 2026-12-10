@@ -43,8 +43,11 @@ machine with no network address).
 ## What to paste back
 
 Two things: the page's log (the **Copy log** button) and everything the probe printed. **Both are safe to
-share:** no output contains an IP address (the answer is printed through the sanitizer, and the diagnosis
-names candidate types and ports only).
+share:** nothing the probe prints names an address (the answer is printed through the sanitizer, status and
+diagnosis lines name candidate types and ports only, and a final pass redacts anything that slips through;
+a test feeds it real-looking addresses, hostnames, paths and credentials to check this). The page's log
+contains your browser's user-agent string and no addresses. Status lines are printed when the state changes
+and then at most every ten seconds, because a completed session keeps receiving the browser's consent checks.
 
 The most useful single line is the diagnosis at the end. It says how far the browser's packets got:
 nothing arrived, packets arrived that were not STUN, checks arrived but failed authentication (the case
@@ -54,7 +57,7 @@ that means this agent and the browser disagree), or ICE completed.
 
 | Browser | Expectation |
 |---|---|
-| Chrome | Should work. Host addresses stay hidden behind `.local` until step 2 above. |
+| Chrome | Works; the first run is recorded in `docs/INTEROP.md`. Host addresses stay hidden behind `.local` until you allow the microphone. |
 | Firefox | Should work. If it has no microphone the permission step fails, the addresses stay hidden, and the probe says so. The setting `media.peerconnection.ice.obfuscate_host_addresses` in `about:config` controls this; turn it off only for the test and restore it afterwards. |
 | Brave | Has its own WebRTC IP-handling setting (`brave://settings/privacy`). If the page reports 0 host candidates, that setting is hiding them, and the result is itself worth recording. |
 | Tor Browser | WebRTC is **disabled by design**; the page will say so. That is the correct result. Do not enable it: doing so defeats the protection Tor Browser exists to give. |

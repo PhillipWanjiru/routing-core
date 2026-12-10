@@ -71,6 +71,11 @@ minor release may change interfaces.
   sanitized (`sanitize_sdp`) and saved as a test fixture.
 - `tests/fixtures/browser/` and a guard test that fails the build if any committed fixture still holds a
   real address, credential or fingerprint.
+- `voip_sip::nat::probe::report`: everything the probe prints goes through one module that names
+  candidate types and ports and never an address, redacts any address that slips through, and throttles
+  status lines; `is_anonymous_ip` says which addresses name nobody.
+- `docs/INTEROP.md`: a dated record of runs against independent implementations, with what each run does
+  not show. The first entry is Chrome 158.
 - `voip_sip::nat::session`: one call's ICE session. `Prepared::prepare` binds a socket per address
   and generates credentials, so there is something to put in the SDP; `start` runs the agent against
   the peer's description as a task and keeps answering for as long as the call lasts; dropping the
@@ -91,6 +96,15 @@ minor release may change interfaces.
   media endpoint rather than reached over the IPC bus (see ARCHITECTURE).
 
 ### Fixed
+- The probe printed the selected path of a completed session with `{:?}`, which names both addresses,
+  although its output was described as free of them. It was found when the first real run was pasted:
+  the earlier check had used a session that never completed, so the path was never printed. All output
+  now goes through `probe::report`; a test feeds it real-looking addresses, hostnames, paths and
+  credentials in every field; and the real binary was run against a completing peer in a network
+  namespace holding a convincing LAN address.
+- The probe printed a status line for every consent check a completed session answered, burying the
+  result under dozens of near-identical lines. Status lines are now printed on a change of state and then
+  at most every ten seconds.
 - A session test took the first loopback candidate and sent to it from an IPv4 socket. On a machine
   with IPv6 the default policy lists `::1` first, so it failed there, and failed CI, while the
   development sandbox, which has no IPv6, passed it. The session and probe tests are now pinned to
