@@ -38,7 +38,7 @@ the others down.
 | SDP candidate attributes (RFC 8839): `a=candidate`, `a=ice-ufrag`, `a=ice-pwd`; decode and encode | Implemented: a strict decoder that skips what it cannot use, an injection-safe encoder, checked against an independent oracle; used by the SIP layer as below |
 | ICE in SIP offer/answer (`voip_sip::nat::ice`, `sip::sdp`, `sip::sdp_builder`): reading ICE from an SDP with RFC 8839's session-level inheritance, writing offers and answers with ICE, roles, the default candidate, credential generation | Implemented as a library layer, exercised end to end over real sockets; not yet called from the UAS, which still answers every INVITE with a fixed SDP |
 | Per-call ICE session (`voip_sip::nat::session`): sockets, credentials, a running agent with live status and counters, cleaned up on hang-up | Implemented; tested on real sockets, including against a raw-socket peer that stands in for an independent implementation |
-| Browser ICE probe (`browser_ice_probe` example, `voip_sip::nat::probe`): runs this agent against a real browser and diagnoses where they disagree; captured offers become sanitized fixtures | ICE completes against Chrome 158 on Linux (one machine, host candidates; `docs/INTEROP.md`). Firefox and Brave are untested, as are IPv6, NAT and relayed paths |
+| Browser ICE probe (`browser_ice_probe` example, `voip_sip::nat::probe`): runs this agent against a real browser and diagnoses where they disagree; captured offers become sanitized fixtures | ICE completes against Chrome (158, 159) and Brave on Linux: one machine, host candidates, and both are Chromium's libwebrtc (`docs/INTEROP.md`). Firefox's first run was refused (it offered only mDNS names); a fix is in and untested. IPv6 peers, NAT and relayed paths are untested |
 | QoS (DSCP, admission control), dynamic firewall, XDP flood mitigation, fraud detection | Planned |
 | CDR pipeline, WebRTC gateway, dashboard | Planned |
 
@@ -71,11 +71,12 @@ runs on a virtual clock.
 
 ## Known gaps
 
-- One real-browser run is recorded (Chrome 158 on Linux, one machine, host candidates). Firefox and Brave
-  are untested, no run has used IPv6, a NAT or a relayed path, and the Firefox and SIP-stack offers in the
-  tests are written from memory.
-- IPv6 on real sockets has not been exercised where this is developed, which has no IPv6. Those tests run
-  on machines that have it and say SKIPPED elsewhere.
+- Real-browser runs so far are Chrome (158, 159) and Brave on one Linux machine, over IPv4 host candidates.
+  Both are Chromium's libwebrtc, so they count as one implementation, not two. Firefox's first run was
+  refused (it offered only mDNS names), a fix is in, and it has not been re-run. No run has used a NAT, a
+  relayed path or a real IPv6 peer, and the Firefox and SIP-stack offers in the tests are written from memory.
+- IPv6: the session tests ran over IPv6 on the maintainer's machine and passed. The sandbox this is
+  developed in has no IPv6, so there they print SKIPPED. No run has used a global IPv6 address.
 - Coverage-guided fuzzing has not been run (it needs a nightly toolchain); the
   parsers are exercised by a randomised smoke-fuzz harness instead.
 - The IPC bus has not yet been exercised between two live processes.
@@ -99,8 +100,8 @@ runs on a virtual clock.
 
 ## Roadmap
 
-1. Run the probe in Firefox and Brave (`docs/BROWSER_TESTING.md`), commit the sanitized captures as
-   fixtures, and record the results in `docs/INTEROP.md`.
+1. Re-run Firefox with the microphone fix, commit the captured offers, and record the results in
+   `docs/INTEROP.md`.
 2. The symmetric-NAT case on a real kernel's NAT (network namespaces with
    conntrack) rather than a model, and a bound channel for the selected relayed
    pair.

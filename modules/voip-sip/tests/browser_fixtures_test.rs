@@ -4,6 +4,8 @@
 //! they are the evidence that the parser reads what browsers actually send. The repository is
 //! public, so before anything else the files are checked for anything that identifies a machine.
 
+use nat_traversal::ice::sdp::{decode_candidate, IceDescription, Skip};
+use nat_traversal::ice::CandidateType;
 use std::net::IpAddr;
 use std::path::Path;
 use voip_sip::nat::probe::{sanitize_sdp, webrtc_answer};
@@ -156,4 +158,70 @@ fn the_guard_accepts_only_a_small_number_as_a_foundation() {
     for bad in ["1000", "abc", "a1", "41c57a9a8ca56f11", "3751285226", ""] {
         assert!(violations(&line(bad)).iter().any(|v| v.contains("foundation")), "{bad:?} could encode an address and must be refused");
     }
+}
+
+// ─── The first real capture ────────────────────────────────────────
+//
+// `chrome-158-linux.sdp` is an offer Chrome 158 sent to the probe on Linux with the STUN checkbox ticked,
+// sanitized. Unlike every other offer in this test suite it is not remembered, so what these tests
+// assert is what a real browser sent. (Chrome 158 completed ICE with the answer built for it below;
+// see docs/INTEROP.md.)
+
+fn chrome_158() -> voip_sip::sip::sdp::SdpSession {
+    let (_, text) = fixtures().into_iter().find(|(n, _)| n == "chrome-158-linux.sdp").expect("the first real capture is committed");
+    parse_sdp(text.as_bytes()).unwrap()
+}
+
+#[test]
+fn the_first_real_capture_has_the_shape_the_probe_relies_on() {
+    let s = chrome_158();
+    assert_eq!(s.media.len(), 1);
+    let m = &s.media[0];
+    assert_eq!((m.media_type.as_str(), m.protocol.as_str()), ("audio", "UDP/TLS/RTP/SAVPF"));
+    assert_eq!(m.payload_types, vec![111, 63, 9, 0, 8, 13, 110, 126], "Chrome offers opus first and the G.711 pair after it");
+    assert!(s.attributes.iter().any(|(n, v)| n == "group" && v.as_deref() == Some("BUNDLE 0")));
+    let d = s.ice_description(0).unwrap();
+    assert!(d.trickle && !d.lite, "full ICE, with trickle offered");
+    assert_eq!(d.skipped, vec![Skip::Transport("tcp".into())], "Chrome also offers a TCP candidate, which is skipped");
+    let kinds: Vec<_> = d.candidates.iter().map(|c| c.candidate_type).collect();
+    assert_eq!(kinds, vec![CandidateType::Host, CandidateType::ServerReflexive], "a host and a server-reflexive UDP candidate");
+    let (host, srflx) = (&d.candidates[0], &d.candidates[1]);
+    assert_eq!(srflx.base_addr, host.transport_addr, "the reflexive candidate's base is the host's own address and port");
+    assert_ne!(srflx.transport_addr, host.transport_addr, "and its own differs, because a NAT remapped the port");
+    assert_eq!(m.port, srflx.transport_addr.port(), "Chrome's m= line names the reflexive candidate, not the host");
+}
+
+#[test]
+fn the_answer_to_the_first_real_capture_has_the_shape_chrome_accepted() {
+    let offer = chrome_158();
+    let local = IceDescription {
+        ufrag: Some("lcl1".into()),
+        pwd: Some("localPasswordLocalPass01".into()),
+        candidates: vec![decode_candidate("candidate:1 1 UDP 2130706431 192.0.2.7 37312 typ host").unwrap()],
+        end_of_candidates: true,
+        ..Default::default()
+    };
+    let answer = parse_sdp(webrtc_answer(&offer, &local).unwrap().as_bytes()).unwrap();
+    assert_eq!(answer.media.len(), 1, "as many m= lines as the offer");
+    let m = &answer.media[0];
+    assert_eq!(m.payload_types, vec![0, 8], "the G.711 pair out of the eight Chrome offered");
+    let attr = |name: &str| m.attributes.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_deref().unwrap_or(""));
+    assert_eq!(attr("mid"), Some("0"));
+    assert!(attr("rtcp-mux").is_some());
+    assert_eq!(attr("setup"), Some("passive"), "an actpass offer is answered passive");
+    assert_eq!(attr("fingerprint").unwrap().split(' ').nth(1).unwrap().split(':').count(), 32);
+    assert!(answer.attributes.iter().any(|(n, v)| n == "group" && v.as_deref() == Some("BUNDLE 0")));
+    assert_eq!(answer.ice_description(0).unwrap().ufrag.as_deref(), Some("lcl1"));
+}
+
+#[test]
+fn captures_keep_the_line_endings_the_browser_sent() {
+    // SDP is CRLF on the wire. The repository normalizes text files to LF, which would quietly turn a
+    // captured offer into something no browser sent, so the fixtures are marked `-text` in .gitattributes.
+    for (name, text) in fixtures() {
+        assert_eq!(text.matches('\n').count(), text.matches("\r\n").count(), "{name} has a line that does not end in CRLF: did git normalize it?");
+    }
+    let attrs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.gitattributes");
+    let text = std::fs::read_to_string(&attrs).unwrap_or_else(|e| panic!("{}: {e}", attrs.display()));
+    assert!(text.lines().any(|l| l.contains("tests/fixtures/browser/") && l.trim_end().ends_with("-text")), ".gitattributes must mark the fixtures -text");
 }

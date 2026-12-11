@@ -1,3 +1,7 @@
 * text=auto eol=lf
 *.pcap binary
 *.pcapng binary
+
+# Captured browser offers are evidence of what a browser sent, and SDP is CRLF on the wire. Do not
+# normalize them to LF, which would quietly turn a real capture into something no browser sent.
+modules/voip-sip/tests/fixtures/browser/*.sdp -text

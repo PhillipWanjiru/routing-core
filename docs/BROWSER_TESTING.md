@@ -59,9 +59,9 @@ that means this agent and the browser disagree), or ICE completed.
 
 | Browser | Expectation |
 |---|---|
-| Chrome | Works; the first run is recorded in `docs/INTEROP.md`. Host addresses stay hidden behind `.local` until you allow the microphone. |
+| Chrome | Works (158 and 159); recorded in `docs/INTEROP.md`. Host addresses stay hidden behind `.local` until you allow the microphone. |
 | Firefox | The first run (2026-12-10) was refused: Firefox offered only `.local` names even after microphone permission, because the page had stopped the microphone at once. The page now keeps it on while Firefox gathers, which is the likely fix and is untested until re-run. If it still fails, turn off `media.peerconnection.ice.obfuscate_host_addresses` in `about:config` for the test and restore it afterwards. |
-| Brave | Has its own WebRTC IP-handling setting (`brave://settings/privacy`). If the page reports 0 host candidates, that setting is hiding them, and the result is itself worth recording. |
+| Brave | Works with its default settings (Chromium 159); recorded in `docs/INTEROP.md`. It has its own WebRTC IP-handling setting (`brave://settings/privacy`); if a different setting hides host candidates, the page reports 0 and that is itself a result. Brave and Chrome share an engine, so they are one implementation, not two. |
 | Tor Browser | WebRTC is **disabled by design**; the page will say so. That is the correct result. Do not enable it: doing so defeats the protection Tor Browser exists to give. |
 
 If nothing arrives at all, check for a firewall (`sudo ufw status`): the probe opens ordinary UDP ports,

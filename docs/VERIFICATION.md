@@ -174,21 +174,24 @@ fixture guard refuses any foundation that is not a small number, and `browser-fi
 
 ## What is not verified
 
-- **IPv6 on real sockets.** The sandbox this is developed in has no IPv6, so the IPv6 session tests run
-  only where it exists (CI, the maintainer's machine) and print SKIPPED elsewhere. Until a run is
-  recorded they are unverified. They exist because their absence hid a bug.
-
-- **Interoperability.** The oracle is this project's own reading of the RFCs,
-  not an independent stack. Testing against a third-party ICE/TURN/SIP
-  implementation is still to do.
-- **Real browsers, beyond one.** One run is recorded: Chrome 158 on Linux, host candidates, one machine
-  (`docs/INTEROP.md`). Firefox and Brave are untested; so are IPv6, NAT, server-reflexive and relayed paths,
-  and this agent as the controlling side. The Firefox and SIP-stack offers in the tests are still written
-  from memory.
+- **IPv6 beyond loopback.** The IPv6 session tests ran on the maintainer's machine and passed (no SKIPPED was
+  reported), so sessions work over IPv6 on real sockets there. That machine's probe answer offered a single
+  IPv4 candidate, which suggests it has no global IPv6 address, so nothing here has used one, or a real
+  IPv6 peer. The development sandbox has no IPv6 and prints SKIPPED.
+- **Interoperability.** The oracle is this project's own reading of the RFCs. ICE has been run against
+  Chromium's libwebrtc (below) and against nothing else: testing against a third-party TURN server, a SIP
+  stack or a second ICE implementation is still to do.
+- **Real browsers, beyond Chromium's.** Chrome (158, 159) and Brave completed ICE on one Linux machine over
+  IPv4 host candidates (`docs/INTEROP.md`). Both are Chromium's libwebrtc, so they are one implementation,
+  not two. Firefox's first run was refused, because it offered only mDNS names; a fix is in and has not been
+  re-run. NAT, server-reflexive and relayed paths, IPv6 peers, and this agent as the controlling side are
+  untested. The Firefox and SIP-stack offers in the tests are still written from memory; the Chrome one is
+  now a capture.
 - **Real NATs.** The models are simplifications.
-- **A live IPv6 interface.** The interface parser's IPv6 branch is checked with
-  hand-built address structures, because the machine it was developed on had no IPv6
-  interface. A dual-stack machine exercises it for real.
+- **A live IPv6 interface, beyond loopback.** The interface parser's IPv6 branch was checked with hand-built
+  address structures, because the machine it was developed on had no IPv6 interface. It has since run on a
+  real dual-stack machine, where the IPv6 session tests gather `::1` through it and passed. A global IPv6
+  address, a scoped link-local one and a privacy address have not been exercised.
 - **Coverage-guided fuzzing**, which needs a nightly toolchain.
 - **Recalled constants.** Attribute and error-code numbers recalled from memory
   rather than checked against the RFC text are flagged where they are defined.

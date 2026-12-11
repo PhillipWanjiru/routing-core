@@ -48,5 +48,45 @@ nominated pair.
 - Media. There is no DTLS, so no media was exchanged.
 - That it works on any machine but one.
 
+The sanitized capture is committed as `modules/voip-sip/tests/fixtures/browser/chrome-158-linux.sdp`, the
+repository's first offer that was captured and not remembered, with tests on what Chrome sent and on the
+answer built for it. Two things in it differ from the offer the earlier tests had assumed: Chrome's `m=` line
+names the server-reflexive candidate and not the host, and its `a=msid-semantic` carried no stream id.
+
 **Evidence** (the last status line captured, 34.2 seconds after completion):
 `datagrams 38 = not-STUN 20 + requests 17 + responses 1 + other 0; requests answered 17, 401 0, 400 0, 487 0, dropped 0`.
+
+## 2026-12-10: Chrome 159, Brave and Firefox 162, Linux x86_64
+
+**Setup.** The probe at commit `70d8fa1`, the same machine, each browser with microphone permission granted
+and the STUN checkbox **not** ticked. Brave is Chromium 159 underneath; the page identified it through
+`navigator.brave`.
+
+**Chrome 159.** Two usable UDP candidates and one TCP candidate, skipped. ICE completed on a host-to-host
+pair in the second the offer arrived, and Chrome reported `connected` in the same second. Over the 84.7
+seconds from completion to the last status line, the agent answered 36 of Chrome's checks, none rejected.
+22 datagrams that were not STUN arrived after ICE: 16 within the first ten seconds, in the doubling pattern
+described above, then 2 more at intervals and none after that.
+
+**Brave.** One usable UDP candidate and one TCP candidate, skipped; Chrome, on the same machine, offered
+two usable ones, and the reason was not investigated. ICE completed on a host-to-host pair and Brave
+reported `connected`. Over the same 84.7 seconds the agent answered 36 checks, none rejected, and the same 22
+non-STUN datagrams arrived.
+
+**Firefox 162.** Refused, and no ICE ran. Firefox offered four candidates, every one either a TCP candidate
+or a `.local` (mDNS) name, so the probe had nothing it could use, although microphone permission had been
+granted. The page had stopped the microphone the instant permission was granted. Chrome and Brave keep
+revealing real addresses after that; Firefox's address hiding is documented to relax while capture is
+active, so the page now keeps the microphone on while the browser gathers. That this fixes it is a
+hypothesis until Firefox has been run again.
+
+**What it shows.** The Chrome result repeats on a newer version and on Brave. Chrome and Brave share
+Chromium's libwebrtc, so they are one implementation, not two, and Brave completing says something about
+Brave's configuration, not about a second implementation agreeing. It says nothing about Firefox's ICE, which has not
+run.
+
+**What it does not show.** Anything about Firefox's ICE; NAT, server-reflexive or relayed paths (every
+selected pair was host to host); IPv6 peers; this agent as the controlling side; media.
+
+**Evidence** (Chrome at 112.0 s, Brave at 158.1 s, both 84.7 s after completion):
+`datagrams 59: not-STUN 22, requests 36 (answered 36, 401 0, 400 0, 487 0, dropped 0), responses 1, other 0`.

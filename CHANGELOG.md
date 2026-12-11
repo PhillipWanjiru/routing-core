@@ -71,6 +71,8 @@ minor release may change interfaces.
   sanitized (`sanitize_sdp`) and saved as a test fixture.
 - `tests/fixtures/browser/` and a guard test that fails the build if any committed fixture still holds a
   real address, credential or fingerprint.
+- `tests/fixtures/browser/chrome-158-linux.sdp`: the first captured, not remembered, offer, with tests on
+  what Chrome actually sent and on the answer built for it.
 - The `sanitize_capture` example, which sanitizes saved captures in place, for ones made before the
   foundation fix. It is idempotent.
 - `voip_sip::nat::probe::report`: everything the probe prints goes through one module that names
